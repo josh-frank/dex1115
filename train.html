@@ -1,0 +1,106 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>dex1115</title>
+<style>
+body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;background:#181818;color:#eee;font:1.1rem system-ui,sans-serif;text-align:center}
+h1{margin:0;font-size:1.5rem}p{margin:0}#cv{height:70vh;max-width:100%;object-fit:contain}
+#toast{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,34rem);background:#24242a;border:2px solid #f2d21b;border-radius:12px;padding:1rem;box-sizing:border-box}
+#trace{width:100%}[hidden]{display:none}
+</style></head><body>
+<h1 id="head">Press either pedal to start</h1>
+<canvas id="cv" width="400" height="600"></canvas>
+<p id="status">Catch each stick in its zone. After each round, say whether it was a read.</p>
+<div id="toast" hidden role="dialog" aria-label="Was that a read?">
+<canvas id="trace" width="500" height="200"></canvas>
+<p>W: read. C: not a read. Both: not sure.</p></div>
+<script>
+const $=id=>document.getElementById(id), sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const G=1400,TOP=20,ZT=430,ZB=470,COL={w:'#3db7ff',c:'#ff9f2e'},X={w:100,c:300};
+const q=new URLSearchParams(location.search), who=(q.get('who')||'anon').replace(/[^\w-]/g,'').slice(0,32)||'anon';
+const mode=['watch','junk'].includes(q.get('mode'))?q.get('mode'):'play';
+const JUNK=['Fake a sneeze','Adjust the cans','Touch the laptop clasp','Tap both pedals','Shift in your chair'];
+let buf=[],presses=[],sticks=null,len=260,busy=false,answering=null;
+new EventSource('/stream').onmessage=e=>{
+  const d=JSON.parse(e.data);if(!('g' in d))return;
+  const t=performance.now();buf.push([t,d.g]);
+  while(buf.length&&t-buf[0][0]>60000)buf.shift();
+};
+const yAt=(s,t)=>TOP+G/2*(Math.max(0,t-s.at)/1000)**2;
+function draw(){
+  const g=$('cv').getContext('2d');g.clearRect(0,0,400,600);
+  for(const k of ['w','c']){
+    g.fillStyle=COL[k]+'44';g.fillRect(X[k]-70,ZT,140,ZB-ZT);
+    g.fillStyle=COL[k];g.font='32px system-ui';g.textAlign='center';g.fillText(k.toUpperCase(),X[k],580);
+    const s=sticks&&sticks[k],y=s?(s.y??yAt(s,performance.now())):TOP;
+    g.fillStyle=s&&s.result?(s.result==='caught'?'#5ee07a':'#e5484d'):COL[k];
+    g.fillRect(X[k]-9,y,18,len);
+    if(s&&!s.result&&y>ZB)s.result='dropped';
+  }
+  requestAnimationFrame(draw);
+}
+draw();
+function trace(from,marks){
+  const c=$('trace'),g=c.getContext('2d'),end=performance.now(),p=buf.filter(s=>s[0]>=from);
+  const v=p.map(s=>s[1]).filter(x=>x!==null),lo=Math.min(...v),span=Math.max(Math.max(...v)-lo,lo*.02);
+  const x=t=>(t-from)/(end-from)*c.width;
+  g.clearRect(0,0,c.width,c.height);g.fillStyle='#888';
+  for(const m of marks)g.fillRect(x(m),0,2,c.height);
+  g.strokeStyle='#f2d21b';g.lineWidth=3;g.beginPath();let pen=false;
+  for(const [t,s] of p){if(s===null){pen=false;continue}g[pen?'lineTo':'moveTo'](x(t),c.height-10-(s-lo)/span*(c.height-20));pen=true}
+  g.stroke();
+}
+function ask(){return new Promise(done=>{
+  const keys=new Set();let wait=null;
+  const end=a=>{clearTimeout(limit);answering=null;done(a)};
+  const limit=setTimeout(()=>{clearTimeout(wait);end(null)},12000);
+  answering=k=>{keys.add(k);wait??=setTimeout(()=>end(keys.size>1?null:keys.has('w')?'yes':'no'),300)};
+})}
+async function save(row){
+  try{const r=await fetch('/catch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(row)});if(!r.ok)throw 0}
+  catch{$('status').textContent='That round was not saved. Check that train.py is still running.'}
+}
+async function game(){
+  const last=buf.at(-1);
+  if(!last||performance.now()-last[0]>2000){$('status').textContent='No meter readings. Check that elron1115 is serving, then press again.';return}
+  busy=true;const session=new Date().toISOString();
+  $('status').textContent='Recording. Keep your hands still.';
+  $('head').textContent='Settle';await sleep(20000);
+  for(let round=1;round<=10;round++){
+    len=260-Math.round((round-1)*200/9);sticks=null;presses=[];
+    const from=performance.now()-15000;
+    let release,results=[];
+    if(mode==='junk'){
+      $('head').textContent=JUNK[(round-1)%JUNK.length];await sleep(1000);
+      release=[performance.now()];await sleep(8000);release.push(release[0]+4000);
+    }else{
+      $('head').textContent=`Round ${round} of 10`;await sleep(2000);
+      const start=performance.now();
+      sticks={w:{at:start+800+Math.random()*2700},c:{at:start+800+Math.random()*2700}};
+      release=[sticks.w.at,sticks.c.at];
+      while(!sticks.w.result||!sticks.c.result)await sleep(50);
+      results=[sticks.w.result,sticks.c.result];
+      $('head').textContent=results.join(', ');
+      await sleep(Math.max(0,Math.max(...release)+7000-performance.now()));
+    }
+    const sec=t=>Math.round(t-from)/1000;
+    const samples=buf.filter(s=>s[0]>=from).map(s=>[sec(s[0]),s[1]]);
+    let answer='no';
+    if(mode!=='junk'){
+      trace(Math.min(...release)-4000,release);
+      $('head').textContent='Was that a read?';$('toast').hidden=false;
+      answer=await ask();$('toast').hidden=true;
+    }
+    await save({who,session,mode,round,ts:new Date().toISOString(),release:release.map(sec),results,presses:presses.map(([t,k])=>[sec(t),k]),answer,samples});
+    $('head').textContent='Rest';await sleep(4000);
+  }
+  sticks=null;busy=false;$('head').textContent='Done. Press a pedal to play again';
+}
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();if(e.repeat||(k!=='w'&&k!=='c')||e.ctrlKey||e.metaKey)return;
+  if(answering)return answering(k);
+  if(!busy)return void game();
+  presses.push([performance.now(),k]);
+  const s=sticks&&sticks[k];if(!s||s.result)return;
+  const t=performance.now(),y=yAt(s,t);
+  s.result=t<s.at?'early':(y+len>=ZT&&y<=ZB?'caught':'missed');
+  if(s.result!=='missed')s.y=y;
+});
+</script></body></html>
