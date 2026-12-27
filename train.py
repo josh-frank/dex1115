@@ -19,8 +19,9 @@ def serve(args):
 
         def do_GET(self):
             path = self.path.split("?")[0]
-            if path in ("/", "/train.html"):
-                return self.reply(200, (HERE / "train.html").read_bytes(), "text/html; charset=utf-8")
+            if path in ("/", "/train.html", "/editor.html"):
+                page = HERE / (path.strip("/") or "train.html")
+                return self.reply(200, page.read_bytes(), "text/html; charset=utf-8")
             if path != "/stream":
                 return self.reply(404)
             try:
@@ -83,7 +84,7 @@ def read_rows(path):
 
 def features(row):
     """Shape of the raw signal around one round, in % change. None if too gappy."""
-    start, end = min(row["release"]), max(row["release"]) + 6
+    start, end = row.get("window") or (min(row["release"]), max(row["release"]) + 6)
     win = [(t, g) for t, g in row["samples"] if g and start <= t <= end]
     pre = [g for t, g in row["samples"] if g and start - 5 <= t < start]
     if len(win) < 20 or len(pre) < 20:
@@ -107,7 +108,9 @@ def features(row):
 def fit(args):
     X, y, groups, gappy = [], [], [], 0
     for path in sorted(DATA.glob("*.jsonl.gz")):
-        for row in read_rows(path):
+        # relabelling a window in the editor appends a new row: the last one wins
+        latest = {(r["session"], r.get("origin", r.get("round"))): r for r in read_rows(path)}
+        for row in latest.values():
             if row["answer"] is None:
                 continue
             x = features(row)
