@@ -1,8 +1,8 @@
 # dex1115
-Collects yardstick catches from elron1115 and grows a random forest on them.
-Clone it next to `elron1115`.
+Collects yardstick catches from a meter stream and grows a random forest on them.
+The meter only needs to serve server-sent events with JSON `{"g": conductance}` (see `--meter`).
 
-On the Pi (standard library only), with elron1115 already serving:
+On the Pi (standard library only), with the meter already serving:
 
     python3 train.py serve                  # then: ssh -L 8115:localhost:8115 pi@...
     python3 train.py serve --bind <pi-ip>   # or listen on one address (no password!)

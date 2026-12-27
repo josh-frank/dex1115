@@ -59,7 +59,7 @@ async function save(row){
 }
 async function game(){
   const last=buf.at(-1);
-  if(!last||performance.now()-last[0]>2000){$('status').textContent='No meter readings. Check that elron1115 is serving, then press again.';return}
+  if(!last||performance.now()-last[0]>2000){$('status').textContent='No meter readings. Check that the meter is serving, then press again.';return}
   busy=true;const session=new Date().toISOString();
   $('status').textContent='Recording. Keep your hands still.';
   $('head').textContent='Settle';await sleep(20000);

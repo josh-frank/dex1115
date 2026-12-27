@@ -81,47 +81,43 @@ def read_rows(path):
         except (zlib.error, ValueError):
             i += 1
 
-def features(samples, e):
-    inside = [g for t, g in samples if g and e.t_start <= t <= e.t_peak]
-    before = [g for t, g in samples if g and e.t_start - 3 <= t < e.t_start]
-    total = abs(e.peak_g - e.pre_g)
-    step = max((abs(b - a) for a, b in zip(inside, inside[1:])), default=total)
-    half = (e.pre_g + e.peak_g) / 2
-    rec = next((t - e.t_peak for t, g in samples
-                if g and e.t_peak < t and e.direction * (g - half) <= 0), -1)
-    return {"direction": e.direction, "amp_pct": e.amp_pct, "rise_s": e.duration,
-            "rate_pct_s": e.rate_pct_s, "rebound": int(e.rebound), "half_recovery_s": rec,
-            "max_step_share": step / total if total else 1,
-            "pre_noise_pct": median([abs(b / a - 1) * 100 for a, b in zip(before, before[1:])] or [0])}
-
-def candidates(row):
-    """Detector events that fall in this row's response window."""
-    from elron1115 import Detector, load_params
-    det = Detector(load_params())
-    events = [ev for t, g in row["samples"] if (ev := det.feed(t, g))]
-    if (last := det.flush()):
-        events.append(last)
-    lo, hi = min(row["release"]), max(row["release"]) + 4
-    return [e for e in events if lo <= e.t_start <= hi]
+def features(row):
+    """Shape of the raw signal around one round, in % change. None if too gappy."""
+    start, end = min(row["release"]), max(row["release"]) + 6
+    win = [(t, g) for t, g in row["samples"] if g and start <= t <= end]
+    pre = [g for t, g in row["samples"] if g and start - 5 <= t < start]
+    if len(win) < 20 or len(pre) < 20:
+        return None
+    base = median(pre)
+    low, rise, rise_s, high, drop = win[0], 0, 0, win[0][1], 0
+    for t, g in win:
+        if g < low[1]:
+            low = (t, g)
+        if (g / low[1] - 1) * 100 > rise:
+            rise, rise_s = (g / low[1] - 1) * 100, t - low[0]
+        high = max(high, g)
+        drop = max(drop, (1 - g / high) * 100)
+    steps = [abs(b[1] / a[1] - 1) * 100 for a, b in zip(win, win[1:])]
+    return {"rise_pct": rise, "rise_s": rise_s, "drop_pct": drop,
+            "net_pct": (win[-1][1] / base - 1) * 100,
+            "max_step_share": max(steps) / max(rise, drop, 1e-9),
+            "pre_noise_pct": median([abs(b / a - 1) * 100 for a, b in zip(pre, pre[1:])]),
+            "pre_trend_pct": (pre[-1] / pre[0] - 1) * 100}
 
 def fit(args):
-    sys.path.insert(0, str(pathlib.Path(args.elron).resolve()))
-    X, y, groups, missed = [], [], [], 0
+    X, y, groups, gappy = [], [], [], 0
     for path in sorted(DATA.glob("*.jsonl.gz")):
         for row in read_rows(path):
-            junk = row["mode"] == "junk"
             if row["answer"] is None:
                 continue
-            found = candidates(row)
-            if not junk and found:                  # one per round: the biggest
-                found = [max(found, key=lambda e: e.amp_pct)]
-            missed += row["answer"] == "yes" and not found
-            for e in found:
-                X.append(features(row["samples"], e))
-                y.append(int(row["answer"] == "yes"))
-                groups.append(f"{path.name}:{row['session']}")
-    print(f"{sum(y)} reads, {len(y) - sum(y)} not; {len(set(groups))} sessions; "
-          f"{missed} rounds you called a read that the detector missed")
+            x = features(row)
+            if x is None:
+                gappy += 1
+                continue
+            X.append(x)
+            y.append(int(row["answer"] == "yes"))
+            groups.append(f"{path.name}:{row['session']}")
+    print(f"{sum(y)} reads, {len(y) - sum(y)} not; {len(set(groups))} sessions; {gappy} too gappy to use")
     if len(set(y)) < 2 or len(set(groups)) < 2:
         sys.exit("need both answers, across at least two sessions")
 
@@ -142,7 +138,7 @@ def fit(args):
             pred[i] = p
     print("AUC on unseen sessions (0.5 = guessing)")
     print(f"  forest          {roc_auc_score(y, pred):.2f}")
-    print(f"  amplitude only  {roc_auc_score(y, [x['amp_pct'] for x in X]):.2f}   <- the one to beat")
+    print(f"  biggest rise alone  {roc_auc_score(y, [x['rise_pct'] for x in X]):.2f}   <- the one to beat")
     joblib.dump({"model": new().fit(M, y), "features": names}, HERE / "forest.joblib")
 
 if __name__ == "__main__":
@@ -151,6 +147,5 @@ if __name__ == "__main__":
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8115)
     ap.add_argument("--meter", default="http://127.0.0.1:8008/stream")
-    ap.add_argument("--elron", default=str(HERE.parent / "elron1115"))
     a = ap.parse_args()
     serve(a) if a.command == "serve" else fit(a)
