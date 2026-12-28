@@ -34,7 +34,8 @@ function draw(cv,samples,wins,v0,v1){
     c.fillStyle={yes:'#1f7a5530',no:'#b4432f30',flag:'#e0a10050'}[w.answer]||'#182c3a14';
     c.fillRect(x(w.a),0,x(w.b)-x(w.a),H);c.fillStyle='#182c3a';if(w.label)c.fillText(w.label,x(w.a)+3,12);
   }
-  const vis=samples.filter(s=>s[0]>=v0&&s[0]<=v1),vals=vis.map(s=>s[1]).filter(v=>v!==null);
+  // g is in microsiemens; plot resistance (kΩ), so a fall in ohms goes down
+  const vis=samples.filter(s=>s[0]>=v0&&s[0]<=v1).map(([t,g])=>[t,g>0?1000/g:null]),vals=vis.map(s=>s[1]).filter(v=>v!==null);
   const lo=vals.reduce((a,b)=>Math.min(a,b),Infinity),hi=vals.reduce((a,b)=>Math.max(a,b),-Infinity),span=hi-lo||1;
   c.strokeStyle='#1d4f8c';c.lineWidth=1.5;c.beginPath();let pen=false;
   for(const [t,v] of vis){if(v===null){pen=false;continue}c[pen?'lineTo':'moveTo'](x(t),H-6-(v-lo)/span*(H-22));pen=true}
