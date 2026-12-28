@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>dex1115 run</title><body>
+<p><input type="file" id="file" accept=".srt"> <label>Threshold <input id="th" type="range" min="0.3" max="0.95" step="0.05" value="0.7"> <output id="tv">0.7</output></label></p>
+<canvas id="cv" style="height:45vh"></canvas><p>Amber is what dex flags. Green and red below are your own labels for this session.</p>
+<canvas id="mine" style="height:120px"></canvas><p id="score"></p>
+<script src="/common.js"></script><script>
+let data={samples:[]},flags=[],mine=[],name='';
+const paintMine=()=>draw($('mine'),data.samples,mine,view.v0,view.v1);
+const view=viewer($('cv'),()=>({samples:data.samples,wins:flags}));
+const paint=view.paint;view.paint=()=>{paint();paintMine()};
+async function score(){
+  if(!name)return;say('Scoring…');flags=[];
+  const who=$('who').value,rows=await api('/api/rows?who='+encodeURIComponent(who));
+  mine=rows.filter(r=>r.session===name&&r.origin!==undefined).map(r=>inSession(r));
+  view.paint();
+  const out=await api('/api/run',{who,session:name,samples:data.samples,threshold:+$('th').value});
+  flags=out.flags.map(f=>({...f,answer:'flag',label:f.score}));view.paint();
+  const hit=w=>flags.some(f=>Math.min(f.b,w.b)-Math.max(f.a,w.a)>(w.b-w.a)/2);
+  const reads=mine.filter(w=>w.answer==='yes'),nots=mine.filter(w=>w.answer==='no');
+  $('score').textContent=`${flags.length} flags. Found ${reads.filter(hit).length} of your ${reads.length} reads and flagged ${nots.filter(hit).length} of your ${nots.length} non-reads. Trained on ${out.trained_on} windows from other sessions.`;
+  say('');
+}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;name=f.name;data=parseSRT(await f.text());view.v0=0;view.v1=data.samples.at(-1)?.[0]||60;score()};
+$('th').oninput=()=>$('tv').value=$('th').value;$('th').onchange=score;
+initProfile(score);
+</script>

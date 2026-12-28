@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>dex1115 reads</title><body>
+<p><select id="show"><option value="">All</option><option value="yes">Reads</option><option value="no">Non-reads</option></select></p>
+<div id="grid"></div>
+<dialog id="dlg"><p id="title"></p><canvas id="big" style="height:300px"></canvas>
+<p>Drag on the trace to change the window.</p>
+<button id="y">Read</button> <button id="n">Not a read</button> <button id="win">Save window</button> <button id="del">Delete</button> <button id="x">Close</button></dialog>
+<script src="/common.js"></script><script>
+let rows=[],cur;
+const shade=r=>[{a:r.window[0],b:r.window[1],answer:r.answer}];
+const view=viewer($('big'),()=>({samples:cur.samples,wins:shade(cur)}));
+async function load(){rows=await api('/api/rows?who='+encodeURIComponent($('who').value));render()}
+function render(){
+  const list=rows.filter(r=>!$('show').value||r.answer===$('show').value);
+  say(`${rows.filter(r=>r.answer==='yes').length} reads, ${rows.filter(r=>r.answer==='no').length} non-reads`);
+  $('grid').replaceChildren(...list.map(r=>{
+    const b=document.createElement('button'),c=document.createElement('canvas'),p=document.createElement('div');
+    b.className='card '+r.answer;c.style.height='90px';
+    p.textContent=`${r.answer==='yes'?'Read':r.answer==='no'?'Not a read':'Unlabeled'}, ${r.session} at ${r.key}`;
+    b.append(c,p);b.onclick=()=>open_(r);return b;
+  }));
+  [...$('grid').children].forEach((b,i)=>draw(b.firstChild,list[i].samples,shade(list[i]),list[i].window[0]-5,list[i].window[1]));
+}
+function open_(r){cur=r;$('title').textContent=`${r.session} at ${r.key}: ${r.answer||'unlabeled'}`;$('dlg').showModal();
+  view.sel=null;view.v0=r.samples[0][0];view.v1=r.samples.at(-1)[0];view.paint()}
+async function update(edits){await api('/api/update',{who:$('who').value,session:cur.session,key:cur.key,edits});$('dlg').close();load()}
+$('y').onclick=()=>update({answer:'yes',tag:null});$('n').onclick=()=>update({answer:'no'});
+$('win').onclick=()=>view.sel&&update({window:[view.sel.a,view.sel.b]});
+$('del').onclick=()=>confirm('Delete this window?')&&update(null);
+$('x').onclick=()=>$('dlg').close();$('show').onchange=render;
+initProfile(load);
+</script>
