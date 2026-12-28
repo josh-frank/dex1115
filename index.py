@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""dex1115:  index.py [serve] [--port N]  |  index.py fit"""
-import argparse, gzip, json, os, pathlib, re, sys, threading, zlib
+"""dex1115:  index.py [serve] [--bind ADDR] [--port N]  |  index.py fit"""
+import argparse, gzip, ipaddress, json, os, pathlib, re, socket, sys, threading, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from statistics import mean, median
 
@@ -132,7 +132,15 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def local(self):
-        return self.headers.get("Host", "").split(":")[0] in ("127.0.0.1", "localhost")
+        # IP addresses and this machine's own names only, which blocks DNS rebinding
+        host = self.headers.get("Host", "").rsplit(":", 1)[0].lower()
+        name = socket.gethostname().lower().removesuffix(".local")
+        if host in ("localhost", name, name + ".local"):
+            return True
+        try:
+            return bool(ipaddress.ip_address(host))
+        except ValueError:
+            return False
 
     def do_GET(self):
         path, _, query = self.path.partition("?")
@@ -183,10 +191,11 @@ class H(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command", nargs="?", default="serve", choices=["serve", "fit"])
+    ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8115)
     a = ap.parse_args()
     if a.command == "fit":
         fit()
     else:
-        print(f"dex1115 on http://127.0.0.1:{a.port}")
-        ThreadingHTTPServer(("127.0.0.1", a.port), H).serve_forever()
+        print(f"dex1115 on http://{a.bind}:{a.port}")
+        ThreadingHTTPServer((a.bind, a.port), H).serve_forever()
